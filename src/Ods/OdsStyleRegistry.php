@@ -218,7 +218,7 @@ final class OdsStyleRegistry
             }
         }
 
-        if ($first === null || $last === null) {
+        if ($first === null) {
             return null;
         }
 
