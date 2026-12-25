@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace IntrAgile\Spreadsheet\Tests\Xlsx;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use DOMDocument;
 use DOMElement;
 use DOMNodeList;
@@ -826,6 +827,148 @@ final class XlsxWriterTest extends TestCase
         $rows = self::sheetRows($path);
         $this->assertCount(400, $rows[1]);
         $this->assertSame(['tail'], $rows[2]);
+    }
+
+    /**
+     * @return array<string, array{DateTimeImmutable, string}>
+     */
+    public static function datesBefore1900(): array
+    {
+        return [
+            'date' => [new DateTimeImmutable('1899-06-01'), '1899-06-01'],
+            'serial 0 day before' => [new DateTimeImmutable('1899-12-30'), '1899-12-30'],
+            'serial 0 day' => [new DateTimeImmutable('1899-12-31'), '1899-12-31'],
+            'fraction at midnight' => [new DateTimeImmutable('1899-12-31 00:00:00.5'), '1899-12-31 00:00:00.500000'],
+            'noon' => [new DateTimeImmutable('1899-12-31 12:00:00'), '1899-12-31 12:00:00'],
+            'last second' => [new DateTimeImmutable('1899-12-31 23:59:59'), '1899-12-31 23:59:59'],
+            'last microsecond' => [new DateTimeImmutable('1899-12-31 23:59:59.999999'), '1899-12-31 23:59:59.999999'],
+            'year 1' => [new DateTimeImmutable('0001-01-01'), '0001-01-01'],
+            'year 0' => [new DateTimeImmutable('0000-01-01'), '0000-01-01'],
+            'negative year' => [new DateTimeImmutable('-0044-03-15'), '-0044-03-15'],
+            'extreme year' => [(new DateTimeImmutable('2000-01-01'))->setDate(-300_000_000_000, 1, 1), '-300000000000-01-01'],
+            'time zone left out' => [new DateTimeImmutable('1899-06-01 10:00:00', new DateTimeZone('America/New_York')), '1899-06-01 10:00:00'],
+        ];
+    }
+
+    #[DataProvider('datesBefore1900')]
+    public function test_dates_before_1900_are_written_as_text(DateTimeImmutable $date, string $text): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([$date])->close();
+
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>'.$text.'</t></is></c></row>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+        $this->assertSame([1 => [$text]], self::readRows($path));
+    }
+
+    public function test_the_year_of_the_local_time_decides(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([
+            // In 1900 in UTC, but in 1899 where it was given.
+            new DateTimeImmutable('1899-12-31 23:30:00', new DateTimeZone('America/New_York')),
+            // In 1899 in UTC, but in 1900 where it was given.
+            new DateTimeImmutable('1900-01-01 00:30:00', new DateTimeZone('Asia/Tokyo')),
+        ])->close();
+
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>1899-12-31 23:30:00</t></is></c><c r="B1" s="1"><v>1.0208333333333333</v></c></row>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+    }
+
+    public function test_dates_before_1900_keep_their_style_and_widen_the_column(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([
+            Cell::of(new DateTimeImmutable('1899-06-01'), Style::make()->numberFormat('yyyy.mm.dd')->align('right')),
+            new DateTimeImmutable('1899-06-01 08:00:00'),
+            new DateTimeImmutable('-0044-03-15'),
+        ], Style::make()->bold())->close();
+
+        $sheet = self::part($path, 'xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" s="2" t="inlineStr"><is><t>1899-06-01</t></is></c>'
+            .'<c r="B1" s="1" t="inlineStr"><is><t>1899-06-01 08:00:00</t></is></c>'
+            .'<c r="C1" s="1" t="inlineStr"><is><t>-0044-03-15</t></is></c></row>',
+            $sheet,
+        );
+        $this->assertSame('yyyy.mm.dd', self::numberFormatOf($path, 'A1'));
+        $styles = self::xpath(self::part($path, 'xl/styles.xml'));
+        $this->assertSame('right', self::attr($styles, '/m:styleSheet/m:cellXfs/m:xf[3]/m:alignment', 'horizontal'));
+        $this->assertSame([[1, 1, '11.7109375'], [2, 2, '20.7109375'], [3, 3, '12.7109375']], self::columns($sheet));
+
+        // An explicit width wins over the width of the text.
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))
+            ->sheet('Data', new SheetOptions(columnWidths: [1 => 5]))
+            ->addRow([new DateTimeImmutable('1899-06-01 08:00:00'), new DateTimeImmutable('1899-06-01')])
+            ->close();
+        $this->assertSame([[1, 1, '5.7109375'], [2, 2, '11.7109375']], self::columns(self::part($path, 'xl/worksheets/sheet1.xml')));
+
+        // An unstyled date before 1900 needs no date format.
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([new DateTimeImmutable('1899-06-01')])->close();
+        $this->assertStringNotContainsString('<numFmt', self::part($path, 'xl/styles.xml'));
+    }
+
+    public function test_dates_around_1900_switch_from_text_to_serials(): void
+    {
+        $path = Fixtures::path('xlsx');
+        $dates = [
+            new DateTimeImmutable('1900-01-01'),
+            new DateTimeImmutable('1900-02-28'),
+            new DateTimeImmutable('1900-03-01'),
+            new DateTimeImmutable('9999-12-31 23:59:59'),
+        ];
+        (new XlsxWriter($path))
+            ->addRow([new DateTimeImmutable('1899-12-31 23:59:59'), ...$dates])
+            ->addRow([new DateTimeImmutable('1900-01-01 00:00:01')])
+            ->close();
+
+        $sheet = self::part($path, 'xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>1899-12-31 23:59:59</t></is></c>'
+            .'<c r="B1" s="1"><v>1</v></c><c r="C1" s="1"><v>59</v></c><c r="D1" s="1"><v>61</v></c>'
+            .'<c r="E1" s="2"><v>2958465.999988426</v></c></row>'
+            .'<row r="2"><c r="A2" s="2"><v>1.000011574074074</v></c></row>',
+            $sheet,
+        );
+        $row = self::readRows($path)[1];
+        $this->assertSame('1899-12-31 23:59:59', $row[0]);
+        $this->assertEquals($dates, array_slice($row, 1));
+    }
+
+    public function test_a_column_can_mix_dates_before_and_after_1900(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))
+            ->addRow([new DateTimeImmutable('2026-01-15')])
+            ->addRow([new DateTimeImmutable('1899-06-01')])
+            ->close();
+
+        $sheet = self::part($path, 'xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" s="1"><v>46037</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>1899-06-01</t></is></c></row>',
+            $sheet,
+        );
+        $this->assertSame([[1, 1, '11.7109375']], self::columns($sheet));
+    }
+
+    public function test_a_header_date_before_1900_becomes_its_text(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow(['name', new DateTimeImmutable('1899-06-01')])->addRow(['a', 1])->close();
+
+        $reader = new XlsxReader($path, new ReadOptions);
+
+        try {
+            $this->assertSame([2 => ['name' => 'a', '1899-06-01' => 1]], iterator_to_array($reader->rowsWithHeader()));
+        } finally {
+            $reader->close();
+        }
     }
 
     public function test_output_of_dates_from_1900_on_is_unchanged(): void

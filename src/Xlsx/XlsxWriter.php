@@ -32,6 +32,8 @@ use ZipArchive;
  *
  * A cell's own style (Cell::text(), Cell::formula(), Cell::of()) replaces the row style for that
  * cell; the two are not merged.
+ *
+ * Dates before 1900-01-01, which Excel cannot hold as dates, are written as text.
  */
 final class XlsxWriter implements Writer
 {
@@ -514,6 +516,11 @@ final class XlsxWriter implements Writer
      */
     private function date(string $at, int $index, DateTimeInterface $value, ?Style $style): string
     {
+        // Decided by the year, not the serial: for extreme years the serial is wrong both ways.
+        if ((int) $value->format('Y') < 1900) {
+            return $this->dateText($at, $index, $value, $style);
+        }
+
         $serial = SerialDate::fromDateTime($value);
         $hasTime = $serial !== floor($serial);
         $id = $this->styles->idFor($style, true, $hasTime);
@@ -526,6 +533,34 @@ final class XlsxWriter implements Writer
         }
 
         return '<c'.$at.' s="'.$id.'"><v>'.NumberText::format($serial).'</v></c>';
+    }
+
+    /**
+     * Writes a date Excel cannot hold as a serial as text with its wall-clock value: Y-m-d, with
+     * H:i:s when it has a time of day and with H:i:s.u when it has fractions of a second. The time
+     * zone is left out, as it is for serials. Years have at least four digits and a leading minus
+     * before year 1 (ISO 8601 astronomical numbering). Records the width the text needs.
+     *
+     * @param  string  $at  the cell's r attribute, or '' when it follows its left neighbour
+     * @param  int  $index  zero-based column
+     */
+    private function dateText(string $at, int $index, DateTimeInterface $value, ?Style $style): string
+    {
+        $format = match (true) {
+            $value->format('u') !== '000000' => 'Y-m-d H:i:s.u',
+            $value->format('His') !== '000000' => 'Y-m-d H:i:s',
+            default => 'Y-m-d',
+        };
+        $text = $value->format($format);
+        $id = $this->styles->idFor($style);
+        $characters = ColumnWidth::forText($text);
+
+        if (($this->dateWidths[$index] ?? 0.0) < $characters) {
+            $this->dateWidths[$index] = $characters;
+        }
+
+        // Only digits, '-', ':', '.' and one inner space: nothing to escape, no edge whitespace.
+        return '<c'.$at.($id === 0 ? '' : ' s="'.$id.'"').' t="inlineStr"><is><t>'.$text.'</t></is></c>';
     }
 
     /**

@@ -175,6 +175,13 @@ $writer->close();                                   // the file appears atomical
   `yyyy-mm-dd`, 20 for `yyyy-mm-dd hh:mm:ss`, and long month or weekday names counted as 10
   characters. Without it Excel shows `#####` for a date wider than the default column. Other
   columns are not sized to their content.
+- The XLSX writer stores a date before 1900-01-01, which Excel cannot hold as a date, as text with
+  its wall-clock value: `1899-06-01`, `1899-06-01 08:30:00` when it has a time of day, or
+  `1899-06-01 08:30:00.500000` when it has fractions of a second. The time zone is not written.
+  Years have at least four digits and follow ISO 8601 astronomical numbering (`0000` is 1 BC,
+  `-0044` is 45 BC). The cell keeps its style, the column is widened to fit the text unless you set
+  a width, and reading the file back returns a string, not a `DateTimeImmutable`. Later dates are
+  written as before.
 - `close()` renames the finished file onto the target path, replacing an existing file without
   warning. If an earlier error aborted the write, `close()` throws `LogicException` and no file is
   written.
