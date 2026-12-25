@@ -48,4 +48,23 @@ final class ColumnWidthTest extends TestCase
     {
         $this->assertSame(255.0, ColumnWidth::forDateFormat(str_repeat('yyyy', 100)));
     }
+
+    /**
+     * @return array<string, array{string, float}>
+     */
+    public static function texts(): array
+    {
+        return [
+            'date' => ['1899-06-01', 11.0],
+            'date and time' => ['1899-06-01 08:00:00', 20.0],
+            'fractional seconds' => ['1899-06-01 08:00:00.500000', 27.0],
+            'capped' => [str_repeat('x', 300), 255.0],
+        ];
+    }
+
+    #[DataProvider('texts')]
+    public function test_text_width_fits_the_characters(string $text, float $expected): void
+    {
+        $this->assertSame($expected, ColumnWidth::forText($text));
+    }
 }
