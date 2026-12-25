@@ -66,4 +66,12 @@ final class ColumnWidth
 
         return min(self::MAX, (float) ($length + self::MARGIN));
     }
+
+    /**
+     * Characters $text takes when written as it is, plus a margin.
+     */
+    public static function forText(string $text): float
+    {
+        return min(self::MAX, (float) (mb_strlen($text, 'UTF-8') + self::MARGIN));
+    }
 }

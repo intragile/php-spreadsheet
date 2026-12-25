@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace IntrAgile\Spreadsheet\Tests\Xlsx;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use DOMDocument;
 use DOMElement;
 use DOMNodeList;
@@ -826,6 +827,184 @@ final class XlsxWriterTest extends TestCase
         $rows = self::sheetRows($path);
         $this->assertCount(400, $rows[1]);
         $this->assertSame(['tail'], $rows[2]);
+    }
+
+    /**
+     * @return array<string, array{DateTimeImmutable, string}>
+     */
+    public static function datesBefore1900(): array
+    {
+        return [
+            'date' => [new DateTimeImmutable('1899-06-01'), '1899-06-01'],
+            'serial 0 day before' => [new DateTimeImmutable('1899-12-30'), '1899-12-30'],
+            'serial 0 day' => [new DateTimeImmutable('1899-12-31'), '1899-12-31'],
+            'fraction at midnight' => [new DateTimeImmutable('1899-12-31 00:00:00.5'), '1899-12-31 00:00:00.500000'],
+            'noon' => [new DateTimeImmutable('1899-12-31 12:00:00'), '1899-12-31 12:00:00'],
+            'last second' => [new DateTimeImmutable('1899-12-31 23:59:59'), '1899-12-31 23:59:59'],
+            'last microsecond' => [new DateTimeImmutable('1899-12-31 23:59:59.999999'), '1899-12-31 23:59:59.999999'],
+            'year 1' => [new DateTimeImmutable('0001-01-01'), '0001-01-01'],
+            'year 0' => [new DateTimeImmutable('0000-01-01'), '0000-01-01'],
+            'negative year' => [new DateTimeImmutable('-0044-03-15'), '-0044-03-15'],
+            'extreme year' => [(new DateTimeImmutable('2000-01-01'))->setDate(-300_000_000_000, 1, 1), '-300000000000-01-01'],
+            'time zone left out' => [new DateTimeImmutable('1899-06-01 10:00:00', new DateTimeZone('America/New_York')), '1899-06-01 10:00:00'],
+        ];
+    }
+
+    #[DataProvider('datesBefore1900')]
+    public function test_dates_before_1900_are_written_as_text(DateTimeImmutable $date, string $text): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([$date])->close();
+
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>'.$text.'</t></is></c></row>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+        $this->assertSame([1 => [$text]], self::readRows($path));
+    }
+
+    public function test_the_year_of_the_local_time_decides(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([
+            // In 1900 in UTC, but in 1899 where it was given.
+            new DateTimeImmutable('1899-12-31 23:30:00', new DateTimeZone('America/New_York')),
+            // In 1899 in UTC, but in 1900 where it was given.
+            new DateTimeImmutable('1900-01-01 00:30:00', new DateTimeZone('Asia/Tokyo')),
+        ])->close();
+
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>1899-12-31 23:30:00</t></is></c><c r="B1" s="1"><v>1.0208333333333333</v></c></row>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+    }
+
+    public function test_dates_before_1900_keep_their_style_and_widen_the_column(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([
+            Cell::of(new DateTimeImmutable('1899-06-01'), Style::make()->numberFormat('yyyy.mm.dd')->align('right')),
+            new DateTimeImmutable('1899-06-01 08:00:00'),
+            new DateTimeImmutable('-0044-03-15'),
+        ], Style::make()->bold())->close();
+
+        $sheet = self::part($path, 'xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" s="2" t="inlineStr"><is><t>1899-06-01</t></is></c>'
+            .'<c r="B1" s="1" t="inlineStr"><is><t>1899-06-01 08:00:00</t></is></c>'
+            .'<c r="C1" s="1" t="inlineStr"><is><t>-0044-03-15</t></is></c></row>',
+            $sheet,
+        );
+        $this->assertSame('yyyy.mm.dd', self::numberFormatOf($path, 'A1'));
+        $styles = self::xpath(self::part($path, 'xl/styles.xml'));
+        $this->assertSame('right', self::attr($styles, '/m:styleSheet/m:cellXfs/m:xf[3]/m:alignment', 'horizontal'));
+        $this->assertSame([[1, 1, '11.7109375'], [2, 2, '20.7109375'], [3, 3, '12.7109375']], self::columns($sheet));
+
+        // An explicit width wins over the width of the text.
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))
+            ->sheet('Data', new SheetOptions(columnWidths: [1 => 5]))
+            ->addRow([new DateTimeImmutable('1899-06-01 08:00:00'), new DateTimeImmutable('1899-06-01')])
+            ->close();
+        $this->assertSame([[1, 1, '5.7109375'], [2, 2, '11.7109375']], self::columns(self::part($path, 'xl/worksheets/sheet1.xml')));
+
+        // An unstyled date before 1900 needs no date format.
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([new DateTimeImmutable('1899-06-01')])->close();
+        $this->assertStringNotContainsString('<numFmt', self::part($path, 'xl/styles.xml'));
+    }
+
+    public function test_dates_around_1900_switch_from_text_to_serials(): void
+    {
+        $path = Fixtures::path('xlsx');
+        $dates = [
+            new DateTimeImmutable('1900-01-01'),
+            new DateTimeImmutable('1900-02-28'),
+            new DateTimeImmutable('1900-03-01'),
+            new DateTimeImmutable('9999-12-31 23:59:59'),
+        ];
+        (new XlsxWriter($path))
+            ->addRow([new DateTimeImmutable('1899-12-31 23:59:59'), ...$dates])
+            ->addRow([new DateTimeImmutable('1900-01-01 00:00:01')])
+            ->close();
+
+        $sheet = self::part($path, 'xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>1899-12-31 23:59:59</t></is></c>'
+            .'<c r="B1" s="1"><v>1</v></c><c r="C1" s="1"><v>59</v></c><c r="D1" s="1"><v>61</v></c>'
+            .'<c r="E1" s="2"><v>2958465.999988426</v></c></row>'
+            .'<row r="2"><c r="A2" s="2"><v>1.000011574074074</v></c></row>',
+            $sheet,
+        );
+        $row = self::readRows($path)[1];
+        $this->assertSame('1899-12-31 23:59:59', $row[0]);
+        $this->assertEquals($dates, array_slice($row, 1));
+    }
+
+    public function test_a_column_can_mix_dates_before_and_after_1900(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))
+            ->addRow([new DateTimeImmutable('2026-01-15')])
+            ->addRow([new DateTimeImmutable('1899-06-01')])
+            ->close();
+
+        $sheet = self::part($path, 'xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" s="1"><v>46037</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>1899-06-01</t></is></c></row>',
+            $sheet,
+        );
+        $this->assertSame([[1, 1, '11.7109375']], self::columns($sheet));
+    }
+
+    public function test_a_header_date_before_1900_becomes_its_text(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow(['name', new DateTimeImmutable('1899-06-01')])->addRow(['a', 1])->close();
+
+        $reader = new XlsxReader($path, new ReadOptions);
+
+        try {
+            $this->assertSame([2 => ['name' => 'a', '1899-06-01' => 1]], iterator_to_array($reader->rowsWithHeader()));
+        } finally {
+            $reader->close();
+        }
+    }
+
+    public function test_output_of_dates_from_1900_on_is_unchanged(): void
+    {
+        $path = Fixtures::path('xlsx');
+        $date = static fn (string $text): DateTimeImmutable => new DateTimeImmutable($text);
+        (new XlsxWriter($path))
+            ->sheet('Dates', new SheetOptions(columnWidths: [5 => 14], freezeRows: 1, autoFilter: true))
+            ->addRow(['label', 'plain', 'named', 'centered', 'wide'], Style::make()->fill('DDEEFF'))
+            ->addRow(['row style', $date('1900-01-01'), $date('1900-01-01 00:00:01'), $date('1900-02-28'), $date('1900-02-28 12:00:00')], Style::make()->fill('FFEEDD'))
+            ->addRow([
+                'cell styles',
+                $date('1900-03-01'),
+                Cell::of($date('2025-01-31 13:14:15.5'), Style::make()->numberFormat('mmmm d, yyyy')),
+                Cell::of($date('9999-12-31 23:59:59'), Style::make()->bold()->align('center')),
+                $date('2025-01-31 13:14:15.5'),
+            ])
+            ->addRow(['no style', $date('9999-12-31 23:59:59'), $date('1900-02-28 12:00:00'), $date('1900-01-01'), $date('1900-03-01')])
+            ->close();
+
+        // Recorded from the writer before dates earlier than 1900 were written as text; the blanks
+        // are the room reserved for the cols element.
+        $this->assertSame(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+'
+            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0" tabSelected="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="2" max="4" width="20.7109375" customWidth="1"/><col min="5" max="5" width="14.7109375" customWidth="1"/></cols>'
+            .str_repeat(' ', 1993)
+            .'<sheetData><row r="1"><c r="A1" s="1" t="inlineStr"><is><t>label</t></is></c><c r="B1" s="1" t="inlineStr"><is><t>plain</t></is></c><c r="C1" s="1" t="inlineStr"><is><t>named</t></is></c><c r="D1" s="1" t="inlineStr"><is><t>centered</t></is></c><c r="E1" s="1" t="inlineStr"><is><t>wide</t></is></c></row><row r="2"><c r="A2" s="2" t="inlineStr"><is><t>row style</t></is></c><c r="B2" s="3"><v>1</v></c><c r="C2" s="4"><v>1.000011574074074</v></c><c r="D2" s="3"><v>59</v></c><c r="E2" s="4"><v>59.5</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>cell styles</t></is></c><c r="B3" s="5"><v>61</v></c><c r="C3" s="6"><v>45688.5515625</v></c><c r="D3" s="7"><v>2958465.999988426</v></c><c r="E3" s="8"><v>45688.5515625</v></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>no style</t></is></c><c r="B4" s="8"><v>2958465.999988426</v></c><c r="C4" s="8"><v>59.5</v></c><c r="D4" s="5"><v>1</v></c><c r="E4" s="5"><v>61</v></c></row></sheetData><autoFilter ref="A1:E4"/></worksheet>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+        $this->assertSame(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+'
+            .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm:ss"/><numFmt numFmtId="166" formatCode="mmmm d, yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEEFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFEEDD"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="165" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/></styleSheet>',
+            self::part($path, 'xl/styles.xml'),
+        );
     }
 
     /**

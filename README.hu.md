@@ -183,6 +183,14 @@ $writer->close();                                   // a fájl záráskor, atomi
   sajátot: `yyyy-mm-dd` esetén 11-et, `yyyy-mm-dd hh:mm:ss` esetén 20-at, a hosszú hónap- és
   napnevet 10 karakternek számolva. Enélkül az Excel `#####`-t mutatna az alapértelmezett oszlopnál
   szélesebb dátum helyén. A többi oszlop szélessége nem igazodik a tartalomhoz.
+- Az 1900-01-01 előtti dátumot, amelyet az Excel nem tud dátumként tárolni, az XLSX-író
+  szövegként írja ki, a megadott helyi idővel: `1899-06-01`, napon belüli időponttal
+  `1899-06-01 08:30:00`, törtmásodperccel `1899-06-01 08:30:00.500000`. Az időzóna nem kerül a
+  szövegbe. Az év legalább négyjegyű, és az ISO 8601 csillagászati számozását követi (a
+  `0000` az i. e. 1. év, a `-0044` az i. e. 45. év). A cella megtartja a stílusát, az oszlop a
+  szöveghez illő szélességet kap, ha nem adunk meg sajátot, visszaolvasáskor pedig szöveget
+  (`string`) kapunk, nem `DateTimeImmutable` értéket. A későbbi dátumok kezelése nem
+  változott.
 - A `close()` a kész fájlt a célútvonalra nevezi át, a meglévő fájlt figyelmeztetés nélkül
   felülírva. Ha egy korábbi hiba megszakította az írást, a `close()` `LogicException` kivételt ad, és
   nem keletkezik fájl.
