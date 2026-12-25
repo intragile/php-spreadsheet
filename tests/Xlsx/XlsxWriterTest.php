@@ -828,6 +828,42 @@ final class XlsxWriterTest extends TestCase
         $this->assertSame(['tail'], $rows[2]);
     }
 
+    public function test_output_of_dates_from_1900_on_is_unchanged(): void
+    {
+        $path = Fixtures::path('xlsx');
+        $date = static fn (string $text): DateTimeImmutable => new DateTimeImmutable($text);
+        (new XlsxWriter($path))
+            ->sheet('Dates', new SheetOptions(columnWidths: [5 => 14], freezeRows: 1, autoFilter: true))
+            ->addRow(['label', 'plain', 'named', 'centered', 'wide'], Style::make()->fill('DDEEFF'))
+            ->addRow(['row style', $date('1900-01-01'), $date('1900-01-01 00:00:01'), $date('1900-02-28'), $date('1900-02-28 12:00:00')], Style::make()->fill('FFEEDD'))
+            ->addRow([
+                'cell styles',
+                $date('1900-03-01'),
+                Cell::of($date('2025-01-31 13:14:15.5'), Style::make()->numberFormat('mmmm d, yyyy')),
+                Cell::of($date('9999-12-31 23:59:59'), Style::make()->bold()->align('center')),
+                $date('2025-01-31 13:14:15.5'),
+            ])
+            ->addRow(['no style', $date('9999-12-31 23:59:59'), $date('1900-02-28 12:00:00'), $date('1900-01-01'), $date('1900-03-01')])
+            ->close();
+
+        // Recorded from the writer before dates earlier than 1900 were written as text; the blanks
+        // are the room reserved for the cols element.
+        $this->assertSame(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+'
+            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0" tabSelected="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="2" max="4" width="20.7109375" customWidth="1"/><col min="5" max="5" width="14.7109375" customWidth="1"/></cols>'
+            .str_repeat(' ', 1993)
+            .'<sheetData><row r="1"><c r="A1" s="1" t="inlineStr"><is><t>label</t></is></c><c r="B1" s="1" t="inlineStr"><is><t>plain</t></is></c><c r="C1" s="1" t="inlineStr"><is><t>named</t></is></c><c r="D1" s="1" t="inlineStr"><is><t>centered</t></is></c><c r="E1" s="1" t="inlineStr"><is><t>wide</t></is></c></row><row r="2"><c r="A2" s="2" t="inlineStr"><is><t>row style</t></is></c><c r="B2" s="3"><v>1</v></c><c r="C2" s="4"><v>1.000011574074074</v></c><c r="D2" s="3"><v>59</v></c><c r="E2" s="4"><v>59.5</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>cell styles</t></is></c><c r="B3" s="5"><v>61</v></c><c r="C3" s="6"><v>45688.5515625</v></c><c r="D3" s="7"><v>2958465.999988426</v></c><c r="E3" s="8"><v>45688.5515625</v></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>no style</t></is></c><c r="B4" s="8"><v>2958465.999988426</v></c><c r="C4" s="8"><v>59.5</v></c><c r="D4" s="5"><v>1</v></c><c r="E4" s="5"><v>61</v></c></row></sheetData><autoFilter ref="A1:E4"/></worksheet>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+        $this->assertSame(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+'
+            .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm:ss"/><numFmt numFmtId="166" formatCode="mmmm d, yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEEFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFEEDD"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="165" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/></styleSheet>',
+            self::part($path, 'xl/styles.xml'),
+        );
+    }
+
     /**
      * @return list<array{int, int, string}> min, max and width of every col element
      */
