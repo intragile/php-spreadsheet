@@ -276,7 +276,10 @@ than 16,384 fields; more than 4,096 sheets; more than 65,536 cell or number form
 styles part; 64 MiB for the XLSX workbook, relationship and styles parts. Each raises
 `LimitExceeded` instead of exhausting memory or time. A DOCTYPE with an internal subset (where
 entities are declared) is refused, and external DTDs and entities are never loaded, so there is no
-XXE or entity expansion. Unsafe zip entry names are rejected, and an entry whose header cannot be
+XXE or entity expansion. With libxml 2.14 or later, which no longer exposes the subset, a DOCTYPE
+is also refused when the XML declaration names an encoding other than UTF-8, US-ASCII,
+ISO-8859-1 to ISO-8859-16, windows-1250 to windows-1258 or (with a byte order mark) UTF-16.
+Unsafe zip entry names are rejected, and an entry whose header cannot be
 read makes the archive `CorruptFile`. Limit
 violations throw `LimitExceeded`; damaged files throw `CorruptFile`; both extend
 `SpreadsheetException`.

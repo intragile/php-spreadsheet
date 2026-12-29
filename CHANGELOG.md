@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
 
 - The XLSX writer writes a date before 1900-01-01 as text (`1899-06-01`, `1899-06-01 08:30:00`) instead of a wrong date serial (1899-06-01 was written as -213, 1899-12-31 as 0). Reading such a cell back returns a string; for 1899-12-31 the package's own reader returned a `DateTimeImmutable` before. Later dates are written exactly as before.
 
+### Security
+
+- With libxml 2.14 or later, a document with a DOCTYPE is refused unless its XML declaration names no encoding, UTF-8, US-ASCII, ISO-8859-1 to ISO-8859-16, windows-1250 to windows-1258, or the UTF-16 its byte order mark announces. Before, the check ignored the declared encoding, so an internal subset written in UTF-7 (`+AFs-` for `[`) was not recognised.
+
 ## [1.0.0] - 2026-11-10
 
 First stable release: streaming XLSX, ODS and CSV reading and writing with bounded memory.
