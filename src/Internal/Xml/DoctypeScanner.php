@@ -97,18 +97,22 @@ final class DoctypeScanner
                 return $next;
             }
 
-            $terminator = match (true) {
-                substr_compare($prolog, '<!--', $next, 4) === 0 => '-->',
-                substr_compare($prolog, '<?', $next, 2) === 0 => '?>',
+            $delimiters = match (true) {
+                substr_compare($prolog, '<!--', $next, 4) === 0 => ['<!--', '-->'],
+                substr_compare($prolog, '<?', $next, 2) === 0 => ['<?', '?>'],
                 default => null,
             };
 
             // Any other markup is the root element: a DOCTYPE can no longer follow.
-            if ($terminator === null) {
+            if ($delimiters === null) {
                 return null;
             }
 
-            $end = strpos($prolog, $terminator, $next + 2);
+            [$opening, $terminator] = $delimiters;
+
+            // The terminator starts after the whole opening delimiter: "<!-->" and "<!--->" do not
+            // close the comment they open. The match above keeps the offset within the string.
+            $end = strpos($prolog, $terminator, $next + strlen($opening));
 
             if ($end === false) {
                 return null;

@@ -201,6 +201,74 @@ final class DoctypeScannerTest extends TestCase
     }
 
     /**
+     * "<!-->" and "<!--->" open a comment that the parser does not close there: the dashes of the
+     * opening delimiter are not part of the closing one.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function overlappingCommentOpenings(): iterable
+    {
+        foreach (['<!-->', '<!--->'] as $opening) {
+            yield $opening.' with a later comment end' => [$opening.'<!DOCTYPE r>-->'.self::SUBSET];
+            yield $opening.' before a harmless DOCTYPE, never closed' => [$opening.self::HARMLESS];
+            yield $opening.' before a bare DOCTYPE, never closed' => [$opening.'<!DOCTYPE r><r/>'];
+        }
+    }
+
+    #[DataProvider('overlappingCommentOpenings')]
+    public function test_comment_end_overlapping_its_opening_does_not_close_it(string $prolog): void
+    {
+        $this->assertTrue(DoctypeScanner::mayHaveInternalSubset($prolog));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function truncatedPrologs(): iterable
+    {
+        foreach (['<', '<!-', '<!--', '<!---', '<?'] as $prolog) {
+            yield $prolog => [$prolog];
+            yield 'comment, then '.$prolog => ['<!-- c -->'.$prolog];
+        }
+    }
+
+    #[DataProvider('truncatedPrologs')]
+    public function test_prolog_cut_after_an_opening_delimiter_is_refused_without_an_error(string $prolog): void
+    {
+        $errors = [];
+        set_error_handler(static function (int $level, string $message) use (&$errors): bool {
+            $errors[] = $message;
+
+            return true;
+        });
+
+        try {
+            $refused = DoctypeScanner::mayHaveInternalSubset($prolog);
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertTrue($refused);
+        $this->assertSame([], $errors);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function closedMarkupBeforeHarmlessDoctype(): iterable
+    {
+        yield 'empty comment' => ['<!---->'.self::HARMLESS];
+        yield 'ordinary comment' => ['<!-- c -->'.self::HARMLESS];
+        yield 'empty processing instruction' => ['<?pi?>'.self::HARMLESS];
+    }
+
+    #[DataProvider('closedMarkupBeforeHarmlessDoctype')]
+    public function test_closed_markup_before_harmless_doctype_passes(string $xml): void
+    {
+        $this->assertFalse(DoctypeScanner::mayHaveInternalSubset($xml));
+    }
+
+    /**
      * @return iterable<string, array{string}>
      */
     public static function unreadableInputs(): iterable
@@ -317,6 +385,8 @@ final class DoctypeScannerTest extends TestCase
             self::UTF16LE_BOM.self::utf16le(self::SUBSET),
             self::UTF16BE_BOM.self::utf16be(self::declaration('UTF-16').self::SUBSET),
             '<!-- <!DOCTYPE r SYSTEM "r.dtd"> --><!DOCTYPE r [<!ENTITY a "b">]><r/>',
+            '<!--><!DOCTYPE r>-->'.self::SUBSET,
+            '<!---><!DOCTYPE r>-->'.self::SUBSET,
         ];
         $refusedByParser = 0;
 
@@ -329,6 +399,52 @@ final class DoctypeScannerTest extends TestCase
             $this->assertTrue(
                 DoctypeScanner::mayHaveInternalSubset($xml),
                 'The parser refuses the subset of '.bin2hex($xml).' but the scanner lets it through.',
+            );
+        }
+
+        $this->assertGreaterThan(0, $refusedByParser);
+    }
+
+    /**
+     * Short combinations of prolog markup in front of a real subset: whenever the parser reads up
+     * to the subset, the scanner must refuse the document too.
+     */
+    public function test_scanner_refuses_generated_prologs_that_the_parser_reads_up_to_the_subset(): void
+    {
+        if (LIBXML_VERSION >= 21400) {
+            $this->markTestSkipped('libxml 2.14 and later do not expose the internal subset to compare with.');
+        }
+
+        $pieces = ['<!--', '-->', '-', '>', '<?pi', '?>', '<!DOCTYPE r>', '"', "'", ' '];
+        $prologs = [''];
+        $shorter = [''];
+
+        for ($length = 1; $length <= 4; $length++) {
+            $longer = [];
+
+            foreach ($shorter as $prefix) {
+                foreach ($pieces as $piece) {
+                    $longer[] = $prefix.$piece;
+                }
+            }
+
+            array_push($prologs, ...$longer);
+            $shorter = $longer;
+        }
+
+        $refusedByParser = 0;
+
+        foreach ($prologs as $prolog) {
+            $xml = $prolog.self::SUBSET;
+
+            if (! self::parserRefusesSubset($xml)) {
+                continue;
+            }
+
+            $refusedByParser++;
+            $this->assertTrue(
+                DoctypeScanner::mayHaveInternalSubset($xml),
+                'The parser reads up to the subset after '.var_export($prolog, true).' but the scanner lets it through.',
             );
         }
 
