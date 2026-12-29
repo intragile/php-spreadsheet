@@ -22,6 +22,11 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: mbstring, zip, xmlreader
           coverage: none
+      # From libxml 2.14 on, the DTD guard takes another branch (DoctypeScanner). These jobs are
+      # the ones that run it, so an older libxml here must not go unnoticed.
+      - name: Check that libxml is 2.14 or later
+        run: |
+          php -r 'echo "libxml ", LIBXML_DOTTED_VERSION, PHP_EOL; exit(LIBXML_VERSION >= 21400 ? 0 : 1);'
       - run: composer update --prefer-dist --no-interaction --no-progress
       - run: vendor/bin/phpunit
       - run: vendor/bin/phpstan analyse --memory-limit=1G
