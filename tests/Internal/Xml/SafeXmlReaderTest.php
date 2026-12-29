@@ -224,6 +224,24 @@ final class SafeXmlReaderTest extends TestCase
         self::drainText(SafeXmlReader::fromString('<!DOCTYPE r [<!-- nothing -->]><r>x</r>'));
     }
 
+    public function test_internal_subset_written_in_utf7_is_refused(): void
+    {
+        $this->expectException(MalformedXml::class);
+
+        self::drainText(SafeXmlReader::fromString(
+            '<?xml version="1.0" encoding="UTF-7"?><!DOCTYPE r +AFs-<!ENTITY a "HIDDEN">+AF0-><r>&a;</r>',
+        ));
+    }
+
+    public function test_internal_subset_after_a_doctype_inside_a_comment_is_refused(): void
+    {
+        $this->expectException(MalformedXml::class);
+
+        self::drainText(SafeXmlReader::fromString(
+            '<!--><!DOCTYPE r>--><!DOCTYPE r [<!ENTITY a "HIDDEN">]><r>&a;</r>',
+        ));
+    }
+
     public function test_from_file_does_not_unescape_percent_sequences(): void
     {
         $directory = sys_get_temp_dir().'/sps_pct_'.bin2hex(random_bytes(4));
