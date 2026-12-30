@@ -222,6 +222,51 @@ final class DoctypeScannerTest extends TestCase
     }
 
     /**
+     * A comment opened as "<!-->" or "<!--->" is refused wherever it starts in the prolog, even when
+     * it is well-formed and the DOCTYPE after it is harmless.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function commentsOpenedWithOverlappingDelimiter(): iterable
+    {
+        foreach (['<!-->', '<!--->'] as $opening) {
+            $comment = $opening.'<x/>-->';
+
+            yield $opening.' holding an element as text' => [$comment.'<!DOCTYPE r><r/>'];
+            yield $opening.' at the start' => [$comment.self::HARMLESS];
+            yield $opening.' after an XML declaration' => ['<?xml version="1.0"?>'.$comment.self::HARMLESS];
+            yield $opening.' after a processing instruction' => ['<?pi?>'.$comment.self::HARMLESS];
+            yield $opening.' after an ordinary comment' => ['<!-- c -->'.$comment.self::HARMLESS];
+        }
+    }
+
+    #[DataProvider('commentsOpenedWithOverlappingDelimiter')]
+    public function test_comment_opened_with_overlapping_delimiter_is_refused(string $xml): void
+    {
+        $this->assertTrue(DoctypeScanner::mayHaveInternalSubset($xml));
+    }
+
+    /**
+     * The overlapping openings matter only where a comment starts, not as text elsewhere.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function overlappingOpeningsAsText(): iterable
+    {
+        foreach (['<!-->', '<!--->'] as $opening) {
+            yield $opening.' inside an ordinary comment' => ['<!-- a '.$opening.' b -->'.self::HARMLESS];
+            yield $opening.' inside a processing instruction' => ['<?pi '.$opening.' ?>'.self::HARMLESS];
+            yield $opening.' after the DOCTYPE' => [self::HARMLESS.$opening];
+        }
+    }
+
+    #[DataProvider('overlappingOpeningsAsText')]
+    public function test_overlapping_opening_as_text_does_not_refuse(string $xml): void
+    {
+        $this->assertFalse(DoctypeScanner::mayHaveInternalSubset($xml));
+    }
+
+    /**
      * @return iterable<string, array{string}>
      */
     public static function truncatedPrologs(): iterable

@@ -110,8 +110,16 @@ final class DoctypeScanner
 
             [$opening, $terminator] = $delimiters;
 
-            // The terminator starts after the whole opening delimiter: "<!-->" and "<!--->" do not
-            // close the comment they open. The match above keeps the offset within the string.
+            // A comment opened as "<!-->" or "<!--->" counts as a subset. Its own dashes do not close
+            // it, but an earlier reading of the prolog stopped at the markup inside it; refusing it
+            // keeps every document refused then refused now.
+            if ($opening === '<!--'
+                && (substr_compare($prolog, '<!-->', $next, 5) === 0 || substr_compare($prolog, '<!--->', $next, 6) === 0)) {
+                return null;
+            }
+
+            // The terminator starts after the whole opening delimiter. The match above keeps the
+            // offset within the string.
             $end = strpos($prolog, $terminator, $next + strlen($opening));
 
             if ($end === false) {
