@@ -16,7 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
-- With libxml 2.14 or later, a document with a DOCTYPE is refused unless its XML declaration names no encoding, UTF-8, US-ASCII, ISO-8859-1 to ISO-8859-16, windows-1250 to windows-1258, or the UTF-16 its byte order mark announces. Before, the check ignored the declared encoding, so an internal subset written in UTF-7 (`+AFs-` for `[`) was not recognised. A document with a comment opened as `<!-->` or `<!--->` before its DOCTYPE is refused, so a DOCTYPE inside such a comment can no longer hide the internal subset of the real DOCTYPE after it. So is a document with anything but white space between the markup before its DOCTYPE, such as one written in EBCDIC.
+- With libxml 2.14 or later, a document with a DOCTYPE is refused unless its XML declaration names no encoding, UTF-8, US-ASCII, ISO-8859-1 to ISO-8859-16, windows-1250 to windows-1258, or the UTF-16 its byte order mark announces. The encoding must also agree with the byte order mark, if there is one. Before, the check ignored the declared encoding, so an internal subset written in UTF-7 (`+AFs-` for `[`) was not recognised. A document with a comment opened as `<!-->` or `<!--->` before its DOCTYPE is refused, so a DOCTYPE inside such a comment can no longer hide the internal subset of the real DOCTYPE after it. So is a document with anything but white space between the markup before its DOCTYPE, such as one written in EBCDIC.
 
 ## [1.0.0] - 2026-11-10
 
