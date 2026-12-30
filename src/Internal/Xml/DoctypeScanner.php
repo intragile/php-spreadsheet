@@ -87,9 +87,11 @@ final class DoctypeScanner
         $length = strlen($prolog);
 
         while ($offset < $length) {
-            $next = strpos($prolog, '<', $offset);
+            // Only white space may stand between the markup of a prolog. Anything else means that the
+            // parser reads these bytes differently, as it does with EBCDIC, which it detects itself.
+            $next = $offset + strspn($prolog, "\x20\x09\x0D\x0A", $offset);
 
-            if ($next === false) {
+            if ($next === $length || $prolog[$next] !== '<') {
                 return null;
             }
 
