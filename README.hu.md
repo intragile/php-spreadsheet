@@ -293,7 +293,10 @@ több mezőt tartalmazó CSV-rekord; a 4 096-nál több munkalap; az XLSX-stílu
 cella- vagy számformátum; 64 MiB az XLSX munkafüzet-, kapcsolat- és stílusrészeire. Mindegyik
 `LimitExceeded` kivételt ad, ahelyett hogy elfogyasztaná a memóriát vagy az időt. A belső részhalmazt
 (entitásdeklarációkat) tartalmazó DOCTYPE-ot elutasítja, külső DTD-t és entitást pedig soha nem tölt
-be, így nincs XXE és entitáskiterjesztés. A nem biztonságos zip-bejegyzésneveket visszautasítja, az
+be, így nincs XXE és entitáskiterjesztés. A libxml 2.14-es és újabb változatai már nem mutatják meg a
+részhalmazt; ezek alatt a DOCTYPE-ot akkor is elutasítja, ha az XML-deklaráció a UTF-8, US-ASCII,
+ISO-8859-1–ISO-8859-16, windows-1250–windows-1258 vagy (bájtsorrend-jellel) UTF-16 kódoláson kívül
+mást nevez meg. A nem biztonságos zip-bejegyzésneveket visszautasítja, az
 olvashatatlan fejlécű bejegyzés pedig `CorruptFile` kivételt ad. A korlátok megsértése `LimitExceeded`, a sérült fájl `CorruptFile` kivételt ad;
 mindkettő a `SpreadsheetException` leszármazottja.
 
