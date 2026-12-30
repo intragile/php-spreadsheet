@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-30
+
 ### Fixed
 
 - The XLSX writer writes a date before 1900-01-01 as text (`1899-06-01`, `1899-06-01 08:30:00`) instead of a wrong date serial (1899-06-01 was written as -213, 1899-12-31 as 0). Reading such a cell back returns a string; for 1899-12-31 the package's own reader returned a `DateTimeImmutable` before. Later dates are written exactly as before.
