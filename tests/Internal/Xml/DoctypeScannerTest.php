@@ -247,6 +247,41 @@ final class DoctypeScannerTest extends TestCase
     }
 
     /**
+     * Only white space may stand between the markup of a prolog. Other bytes mean that the parser
+     * reads the document differently: it recognises EBCDIC by its first bytes, for example.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function prologsWithOtherText(): iterable
+    {
+        // SUBSET after an XML declaration that names IBM037, all of it encoded in IBM037.
+        $ebcdic = (string) hex2bin(
+            '4c6fa7949340a58599a28996957e7ff14bf07f408595839684899587'
+            .'7e7fc9c2d4f0f3f77f6f6e4c5ac4d6c3e3e8d7c5409940ba4c5ac5d5'
+            .'e3c9e3e84081407fc8c9c4c4c5d57f6ebb6e4c996e50815e4c61996e',
+        );
+
+        yield 'EBCDIC with a harmless DOCTYPE in ASCII after it' => [$ebcdic.'<!DOCTYPE r>'];
+        yield 'text before the DOCTYPE' => ['x'.self::HARMLESS];
+        yield 'text after a comment' => ['<!-- c -->x'.self::HARMLESS];
+        // The comment ends inside "<!-->", so " b -->" is text; the parser refuses it as well.
+        yield 'text left over from a comment' => ['<!-- a <!--> b -->'.self::HARMLESS];
+        yield 'text left over from a comment with one more dash' => ['<!-- a <!---> b -->'.self::HARMLESS];
+        yield 'a null byte before the DOCTYPE' => ["\0".self::HARMLESS];
+    }
+
+    #[DataProvider('prologsWithOtherText')]
+    public function test_text_between_the_markup_of_the_prolog_is_refused(string $xml): void
+    {
+        $this->assertTrue(DoctypeScanner::mayHaveInternalSubset($xml));
+    }
+
+    public function test_white_space_between_the_markup_of_the_prolog_is_accepted(): void
+    {
+        $this->assertFalse(DoctypeScanner::mayHaveInternalSubset(" \t\r\n<!-- c -->\r\n<?pi?>\t".self::HARMLESS));
+    }
+
+    /**
      * The overlapping openings matter only where a comment starts, not as text elsewhere.
      *
      * @return iterable<string, array{string}>
@@ -254,7 +289,6 @@ final class DoctypeScannerTest extends TestCase
     public static function overlappingOpeningsAsText(): iterable
     {
         foreach (['<!-->', '<!--->'] as $opening) {
-            yield $opening.' inside an ordinary comment' => ['<!-- a '.$opening.' b -->'.self::HARMLESS];
             yield $opening.' inside a processing instruction' => ['<?pi '.$opening.' ?>'.self::HARMLESS];
             yield $opening.' after the DOCTYPE' => [self::HARMLESS.$opening];
         }
