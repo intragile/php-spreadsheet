@@ -9,6 +9,7 @@ use IntrAgile\Spreadsheet\Cell;
 use IntrAgile\Spreadsheet\Contracts\Writer;
 use IntrAgile\Spreadsheet\Exception\SpreadsheetException;
 use IntrAgile\Spreadsheet\Internal\ColumnWidth;
+use IntrAgile\Spreadsheet\Internal\Date\DateText;
 use IntrAgile\Spreadsheet\Internal\Date\SerialDate;
 use IntrAgile\Spreadsheet\Internal\NumberText;
 use IntrAgile\Spreadsheet\Internal\SheetName;
@@ -536,22 +537,15 @@ final class XlsxWriter implements Writer
     }
 
     /**
-     * Writes a date Excel cannot hold as a serial as text with its wall-clock value: Y-m-d, with
-     * H:i:s when it has a time of day and with H:i:s.u when it has fractions of a second. The time
-     * zone is left out, as it is for serials. Years have at least four digits and a leading minus
-     * before year 1 (ISO 8601 astronomical numbering). Records the width the text needs.
+     * Writes a date Excel cannot hold as a serial as text with its wall-clock value, in the form
+     * DateText::format() gives. Records the width the text needs.
      *
      * @param  string  $at  the cell's r attribute, or '' when it follows its left neighbour
      * @param  int  $index  zero-based column
      */
     private function dateText(string $at, int $index, DateTimeInterface $value, ?Style $style): string
     {
-        $format = match (true) {
-            $value->format('u') !== '000000' => 'Y-m-d H:i:s.u',
-            $value->format('His') !== '000000' => 'Y-m-d H:i:s',
-            default => 'Y-m-d',
-        };
-        $text = $value->format($format);
+        $text = DateText::format($value);
         $id = $this->styles->idFor($style);
         $characters = ColumnWidth::forText($text);
 
