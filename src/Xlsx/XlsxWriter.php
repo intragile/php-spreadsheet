@@ -9,6 +9,7 @@ use IntrAgile\Spreadsheet\Cell;
 use IntrAgile\Spreadsheet\Contracts\Writer;
 use IntrAgile\Spreadsheet\Exception\SpreadsheetException;
 use IntrAgile\Spreadsheet\Internal\ColumnWidth;
+use IntrAgile\Spreadsheet\Internal\Date\DateText;
 use IntrAgile\Spreadsheet\Internal\Date\SerialDate;
 use IntrAgile\Spreadsheet\Internal\NumberText;
 use IntrAgile\Spreadsheet\Internal\SheetName;
@@ -33,7 +34,7 @@ use ZipArchive;
  * A cell's own style (Cell::text(), Cell::formula(), Cell::of()) replaces the row style for that
  * cell; the two are not merged.
  *
- * Dates before 1900-01-01, which Excel cannot hold as dates, are written as text.
+ * Dates before 1900-01-01 or after 9999-12-31, which Excel cannot hold as dates, are written as text.
  */
 final class XlsxWriter implements Writer
 {
@@ -517,7 +518,9 @@ final class XlsxWriter implements Writer
     private function date(string $at, int $index, DateTimeInterface $value, ?Style $style): string
     {
         // Decided by the year, not the serial: for extreme years the serial is wrong both ways.
-        if ((int) $value->format('Y') < 1900) {
+        // The serial calendar ends with 9999.
+        $year = (int) $value->format('Y');
+        if ($year < 1900 || $year > 9999) {
             return $this->dateText($at, $index, $value, $style);
         }
 
@@ -536,22 +539,15 @@ final class XlsxWriter implements Writer
     }
 
     /**
-     * Writes a date Excel cannot hold as a serial as text with its wall-clock value: Y-m-d, with
-     * H:i:s when it has a time of day and with H:i:s.u when it has fractions of a second. The time
-     * zone is left out, as it is for serials. Years have at least four digits and a leading minus
-     * before year 1 (ISO 8601 astronomical numbering). Records the width the text needs.
+     * Writes a date Excel cannot hold as a serial as text with its wall-clock value, in the form
+     * DateText::format() gives. Records the width the text needs.
      *
      * @param  string  $at  the cell's r attribute, or '' when it follows its left neighbour
      * @param  int  $index  zero-based column
      */
     private function dateText(string $at, int $index, DateTimeInterface $value, ?Style $style): string
     {
-        $format = match (true) {
-            $value->format('u') !== '000000' => 'Y-m-d H:i:s.u',
-            $value->format('His') !== '000000' => 'Y-m-d H:i:s',
-            default => 'Y-m-d',
-        };
-        $text = $value->format($format);
+        $text = DateText::format($value);
         $id = $this->styles->idFor($style);
         $characters = ColumnWidth::forText($text);
 

@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The XLSX writer writes a date after 9999-12-31 as text (`10000-01-01`) instead of throwing `DateMalformedStringException` and leaving no file.
+- The ODS writer writes a date with a year below 0 or above 9999 as text (`-0044-03-15`, `10000-01-01`). Before, a date without a time of day lost the last digit of its day (`10000-01-0`), and the package's own reader refused every such date. Year 0000 is still written as a date.
+
 ## [1.0.1] - 2026-12-30
 
 ### Fixed
