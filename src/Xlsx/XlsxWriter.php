@@ -34,7 +34,7 @@ use ZipArchive;
  * A cell's own style (Cell::text(), Cell::formula(), Cell::of()) replaces the row style for that
  * cell; the two are not merged.
  *
- * Dates before 1900-01-01, which Excel cannot hold as dates, are written as text.
+ * Dates before 1900-01-01 or after 9999-12-31, which Excel cannot hold as dates, are written as text.
  */
 final class XlsxWriter implements Writer
 {
@@ -518,7 +518,9 @@ final class XlsxWriter implements Writer
     private function date(string $at, int $index, DateTimeInterface $value, ?Style $style): string
     {
         // Decided by the year, not the serial: for extreme years the serial is wrong both ways.
-        if ((int) $value->format('Y') < 1900) {
+        // The serial calendar ends with 9999.
+        $year = (int) $value->format('Y');
+        if ($year < 1900 || $year > 9999) {
             return $this->dateText($at, $index, $value, $style);
         }
 

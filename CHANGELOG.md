@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The XLSX writer writes a date after 9999-12-31 as text (`10000-01-01`) instead of throwing `DateMalformedStringException` and leaving no file.
+
 ## [1.0.1] - 2026-12-30
 
 ### Fixed

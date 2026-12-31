@@ -971,6 +971,95 @@ final class XlsxWriterTest extends TestCase
         }
     }
 
+    /**
+     * @return array<string, array{DateTimeImmutable, string}>
+     */
+    public static function datesAfter9999(): array
+    {
+        $date = static fn (int $year, string $time = '00:00:00'): DateTimeImmutable => (new DateTimeImmutable('2000-01-01 '.$time))->setDate($year, 1, 1);
+
+        return [
+            'first day' => [$date(10_000), '10000-01-01'],
+            'time of day' => [$date(10_000, '12:30:00'), '10000-01-01 12:30:00'],
+            'fractions of a second' => [$date(10_000, '12:30:00.25'), '10000-01-01 12:30:00.250000'],
+            'later year' => [$date(12_026), '12026-01-01'],
+            'extreme year' => [$date(300_000_000_000), '300000000000-01-01'],
+        ];
+    }
+
+    #[DataProvider('datesAfter9999')]
+    public function test_dates_after_9999_are_written_as_text(DateTimeImmutable $date, string $text): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([$date])->close();
+
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>'.$text.'</t></is></c></row>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+        $this->assertSame([1 => [$text]], self::readRows($path));
+    }
+
+    public function test_dates_around_10000_switch_from_serials_to_text(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([
+            new DateTimeImmutable('9999-12-31 23:59:59'),
+            (new DateTimeImmutable('2000-01-01'))->setDate(10_000, 1, 1),
+        ])->close();
+
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" s="1"><v>2958465.999988426</v></c><c r="B1" t="inlineStr"><is><t>10000-01-01</t></is></c></row>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+    }
+
+    public function test_the_year_of_the_local_time_decides_after_9999(): void
+    {
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([
+            // In 10000 in UTC, but in 9999 where it was given.
+            new DateTimeImmutable('9999-12-31 23:30:00', new DateTimeZone('America/New_York')),
+            // In 9999 in UTC, but in 10000 where it was given.
+            (new DateTimeImmutable('2000-01-01 00:30:00', new DateTimeZone('Asia/Tokyo')))->setDate(10_000, 1, 1),
+        ])->close();
+
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" s="1"><v>2958465.9791666665</v></c><c r="B1" t="inlineStr"><is><t>10000-01-01 00:30:00</t></is></c></row>',
+            self::part($path, 'xl/worksheets/sheet1.xml'),
+        );
+    }
+
+    public function test_dates_after_9999_keep_their_style_and_widen_the_column(): void
+    {
+        $date = static fn (string $time = '00:00:00'): DateTimeImmutable => (new DateTimeImmutable('2000-01-01 '.$time))->setDate(10_000, 1, 1);
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))->addRow([
+            Cell::of($date(), Style::make()->numberFormat('yyyy.mm.dd')->align('right')),
+            $date('08:00:00'),
+        ], Style::make()->bold())->close();
+
+        $sheet = self::part($path, 'xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString(
+            '<row r="1"><c r="A1" s="2" t="inlineStr"><is><t>10000-01-01</t></is></c>'
+            .'<c r="B1" s="1" t="inlineStr"><is><t>10000-01-01 08:00:00</t></is></c></row>',
+            $sheet,
+        );
+        $this->assertSame('yyyy.mm.dd', self::numberFormatOf($path, 'A1'));
+        $styles = self::xpath(self::part($path, 'xl/styles.xml'));
+        $this->assertSame('right', self::attr($styles, '/m:styleSheet/m:cellXfs/m:xf[3]/m:alignment', 'horizontal'));
+        $this->assertSame('1', self::attr($styles, '/m:styleSheet/m:cellXfs/m:xf[2]', 'fontId'));
+        $this->assertSame([[1, 1, '12.7109375'], [2, 2, '21.7109375']], self::columns($sheet));
+
+        // An explicit width wins over the width of the text.
+        $path = Fixtures::path('xlsx');
+        (new XlsxWriter($path))
+            ->sheet('Data', new SheetOptions(columnWidths: [1 => 5]))
+            ->addRow([$date('08:00:00'), $date()])
+            ->close();
+        $this->assertSame([[1, 1, '5.7109375'], [2, 2, '12.7109375']], self::columns(self::part($path, 'xl/worksheets/sheet1.xml')));
+    }
+
     public function test_output_of_dates_from_1900_on_is_unchanged(): void
     {
         $path = Fixtures::path('xlsx');
