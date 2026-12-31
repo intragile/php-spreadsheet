@@ -181,7 +181,8 @@ $writer->close();                                   // the file appears atomical
   not written. Years have at least four digits and follow ISO 8601 astronomical numbering (`0000`
   is 1 BC, `-0044` is 45 BC, `10000-01-01` follows 9999-12-31). The cell keeps its style, the
   column is widened to fit the text unless you set a width, and reading the file back returns a
-  string, not a `DateTimeImmutable`. All other dates are written as dates.
+  string, not a `DateTimeImmutable`. The ODS writer does the same for a date with a year below 0
+  or above 9999. All other dates are written as dates.
 - `close()` renames the finished file onto the target path, replacing an existing file without
   warning. If an earlier error aborted the write, `close()` throws `LogicException` and no file is
   written.

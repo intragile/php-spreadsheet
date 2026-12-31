@@ -9,6 +9,7 @@ use IntrAgile\Spreadsheet\Cell;
 use IntrAgile\Spreadsheet\Contracts\Writer;
 use IntrAgile\Spreadsheet\Exception\SpreadsheetException;
 use IntrAgile\Spreadsheet\Internal\ColumnWidth;
+use IntrAgile\Spreadsheet\Internal\Date\DateText;
 use IntrAgile\Spreadsheet\Internal\NumberText;
 use IntrAgile\Spreadsheet\Internal\SheetName;
 use IntrAgile\Spreadsheet\Internal\TempFile;
@@ -38,6 +39,8 @@ use ZipArchive;
  * argument separator are converted; a formula with sheet references, quoted names or structured
  * references is written unchanged and may need editing in the office application. No cached
  * result is stored, so readers see an empty cell until the application recalculates.
+ *
+ * Dates with a year below 0 or above 9999 are written as text.
  */
 final class OdsWriter implements Writer
 {
@@ -633,6 +636,21 @@ final class OdsWriter implements Writer
      */
     private function date(int $column, DateTimeInterface $value, ?Style $style): string
     {
+        // The package's reader takes only four-digit years, and XML Schema numbers negative years
+        // one off from PHP (-0044 is 44 BC there, 45 BC here), so such dates go out as text.
+        $year = (int) $value->format('Y');
+        if ($year < 0 || $year > 9999) {
+            $text = DateText::format($value);
+            $characters = ColumnWidth::forText($text);
+
+            if (($this->dateWidths[$column] ?? 0.0) < $characters) {
+                $this->dateWidths[$column] = $characters;
+            }
+
+            // Only digits, '-', ':', '.' and one inner space: nothing to escape or spell out.
+            return '<table:table-cell'.$this->styleAttribute($style).' office:value-type="string"><text:p>'.$text.'</text:p></table:table-cell>';
+        }
+
         // Wall-clock time as written; the format has no time zone.
         $iso = $value->format('Y-m-d\TH:i:s');
         $hasTime = ! str_ends_with($iso, 'T00:00:00');

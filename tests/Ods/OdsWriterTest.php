@@ -888,6 +888,97 @@ final class OdsWriterTest extends TestCase
         $this->assertSame(['1x2.17cm', '1x2.17cm'], self::columnLayout($path, 'Plain'));
     }
 
+    /**
+     * @return array<string, array{DateTimeImmutable, string}>
+     */
+    public static function datesOutsideTheYears(): array
+    {
+        $date = static fn (int $year, string $time = '00:00:00'): DateTimeImmutable => (new DateTimeImmutable('2000-01-01 '.$time))->setDate($year, 1, 1);
+
+        return [
+            'negative year' => [new DateTimeImmutable('-0044-03-15'), '-0044-03-15'],
+            'negative year with time' => [new DateTimeImmutable('-0044-03-15 12:00:00'), '-0044-03-15 12:00:00'],
+            'year 10000' => [$date(10_000), '10000-01-01'],
+            'year 10000 with time' => [$date(10_000, '12:30:00'), '10000-01-01 12:30:00'],
+            'fractions at midnight' => [$date(10_000, '00:00:00.25'), '10000-01-01 00:00:00.250000'],
+            'later year' => [$date(12_026), '12026-01-01'],
+        ];
+    }
+
+    #[DataProvider('datesOutsideTheYears')]
+    public function test_dates_outside_the_years_are_written_as_text(DateTimeImmutable $date, string $text): void
+    {
+        $path = Fixtures::path('ods');
+        (new OdsWriter($path))->addRow([$date])->close();
+
+        $content = self::part($path, 'content.xml');
+        $this->assertStringContainsString(
+            '<table:table-row><table:table-cell office:value-type="string"><text:p>'.$text.'</text:p></table:table-cell></table:table-row>',
+            $content,
+        );
+        $this->assertStringNotContainsString('office:date-value', $content);
+        $this->assertSame([1 => [$text]], self::readRows($path));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function datesInsideTheYears(): array
+    {
+        return [
+            'year 0' => ['0000-06-15', '0000-06-15'],
+            'year 1' => ['0001-01-01', '0001-01-01'],
+            'before 1900' => ['1899-12-31', '1899-12-31'],
+            'last day' => ['9999-12-31', '9999-12-31'],
+            'last second' => ['9999-12-31 23:59:59', '9999-12-31T23:59:59'],
+        ];
+    }
+
+    #[DataProvider('datesInsideTheYears')]
+    public function test_dates_inside_the_years_stay_dates(string $given, string $value): void
+    {
+        $path = Fixtures::path('ods');
+        $date = new DateTimeImmutable($given);
+        (new OdsWriter($path))->addRow([$date])->close();
+
+        $this->assertStringContainsString('office:value-type="date" office:date-value="'.$value.'"/>', self::part($path, 'content.xml'));
+        $read = self::readRows($path)[1][0];
+        $this->assertInstanceOf(DateTimeImmutable::class, $read);
+        $this->assertSame($date->format('Y-m-d H:i:s'), $read->format('Y-m-d H:i:s'));
+    }
+
+    public function test_text_dates_keep_their_style_and_widen_the_column(): void
+    {
+        $date = static fn (string $time = '00:00:00'): DateTimeImmutable => (new DateTimeImmutable('2000-01-01 '.$time))->setDate(10_000, 1, 1);
+        $path = Fixtures::path('ods');
+        (new OdsWriter($path))->addRow([
+            Cell::of($date(), Style::make()->numberFormat('yyyy.mm.dd')->italic()),
+            $date('08:00:00'),
+            new DateTimeImmutable('-0044-03-15'),
+        ], Style::make()->bold())->close();
+
+        $content = self::xpath(self::part($path, 'content.xml'));
+        $first = self::styleOf($content, '//table:table-cell[1]');
+        $second = self::styleOf($content, '//table:table-cell[2]');
+        $this->assertSame($second->getAttributeNS(self::NS['style'], 'name'), self::styleOf($content, '//table:table-cell[3]')->getAttributeNS(self::NS['style'], 'name'));
+        $this->assertSame(1, self::nodeCount($content, 'style:text-properties[@fo:font-style="italic"]', $first));
+        $this->assertSame(1, self::nodeCount($content, 'style:text-properties[@fo:font-weight="bold"]', $second));
+        // The row style gets no date style; the cell's own number format stays its own.
+        $this->assertSame('', $second->getAttributeNS(self::NS['style'], 'data-style-name'));
+        $this->assertSame(['10000-01-01', '10000-01-01 08:00:00', '-0044-03-15'], self::readRows($path)[1]);
+        // 12 and 21 characters.
+        $this->assertSame(['1x2.355cm', '1x4.022cm', '1x2.355cm'], self::columnLayout($path, 'Sheet1'));
+
+        // An explicit width wins over the width of the text.
+        $path = Fixtures::path('ods');
+        (new OdsWriter($path))
+            ->sheet('Data', new SheetOptions(columnWidths: [1 => 6]))
+            ->addRow([$date('08:00:00'), Cell::of($date(), Style::make()->bold())])
+            ->close();
+        $this->assertSame(['1x1.244cm', '1x2.355cm'], self::columnLayout($path, 'Data'));
+        $this->assertSame(0, self::nodeCount(self::xpath(self::part($path, 'content.xml')), '//number:date-style'));
+    }
+
     public function test_settings_namespace_prefix_is_declared(): void
     {
         // LibreOffice resolves "ooo:view-settings" as a qualified name and ignores the view
